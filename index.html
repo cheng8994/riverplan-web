@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>RiverPlan — 河岸計畫（線上版）</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0d1520;
+      color: #e6eef8;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: #0d1520;
+      z-index: 10;
+    }
+    #loading.hidden { display: none; }
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(255,255,255,0.2);
+      border-top-color: #4db8ff;
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    canvas {
+      display: block;
+      width: 100vw !important;
+      height: 100vh !important;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="spinner"></div>
+    <div id="status">正在載入 RiverPlan（WebAssembly）…</div>
+  </div>
+  <pre id="debug-log" style="display:none;position:fixed;top:8px;left:8px;right:8px;max-height:40vh;overflow:auto;background:rgba(10,16,24,0.92);color:#ff9e8a;border:1px solid #ff6b6b;padding:8px 10px;font:12px/1.4 monospace;z-index:9999;white-space:pre-wrap;pointer-events:none;"></pre>
+  <script type="module">
+    const dbg = document.getElementById("debug-log");
+    const pushLog = (kind, args) => {
+      const msg = Array.from(args).map((a) => (a && a.stack ? a.stack : String(a))).join(" ");
+      dbg.style.display = "block";
+      dbg.textContent = (dbg.textContent + `[${kind}] ${msg}\n`).slice(-4000);
+    };
+    const origErr = console.error.bind(console);
+    console.error = (...args) => { origErr(...args); pushLog("ERR", args); };
+    window.addEventListener("error", (e) => pushLog("ONERROR", [e.message, e.filename + ":" + e.lineno]));
+    window.addEventListener("unhandledrejection", (e) => pushLog("REJ", [e.reason]));
+    let isSoftwareGpu = false;
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+      const ctx = origGetContext.call(this, type, attrs);
+      if (ctx && (type === "webgl2" || type === "webgl")) {
+        const dbgExt = ctx.getExtension("WEBGL_debug_renderer_info");
+        const renderer = dbgExt ? String(ctx.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) || "") : "";
+        if (/swiftshader|llvmpipe|software/i.test(renderer)) {
+          isSoftwareGpu = true;
+          const c = this;
+          c.style.setProperty("width", "50vw", "important");
+          c.style.setProperty("height", "50vh", "important");
+          c.style.transformOrigin = "top left";
+          c.style.transform = "scale(2)";
+        }
+        const origDraw = ctx.drawElements.bind(ctx);
+        ctx.drawElements = (mode, count, type, offset) => {
+          window.__tris = (window.__tris || 0) + count / 3;
+          return origDraw(mode, count, type, offset);
+        };
+        const origDrawInst = ctx.drawElementsInstanced.bind(ctx);
+        ctx.drawElementsInstanced = (mode, count, type, offset, primcount) => {
+          window.__tris = (window.__tris || 0) + (count / 3) * primcount;
+          return origDrawInst(mode, count, type, offset, primcount);
+        };
+      }
+      return ctx;
+    };
+
+    let lastTris = 0;
+    const origRaf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => {
+      const run = () => origRaf((ts) => {
+        window.__tris = 0;
+        cb(ts);
+        lastTris = window.__tris;
+      });
+      if (isSoftwareGpu && lastTris > 5000) {
+        return setTimeout(run, 1500);
+      }
+      return run();
+    };
+
+    import init from "./riverplan.js";
+    const status = document.getElementById("status");
+    const loading = document.getElementById("loading");
+    init()
+      .then(() => {
+        loading.classList.add("hidden");
+      })
+      .catch((err) => {
+        if (err && String(err).includes("Using exceptions for control flow")) {
+          loading.classList.add("hidden");
+          return;
+        }
+        console.error(err);
+        const spinner = loading.querySelector(".spinner");
+        if (spinner) spinner.style.display = "none";
+        status.textContent = "載入失敗（請確認瀏覽器支援 WebGL2）：" + err;
+      });
+  </script>
+</body>
+</html>
