@@ -58,11 +58,12 @@
   </div>
   <pre id="debug-log" style="display:none;position:fixed;top:8px;left:8px;right:8px;max-height:40vh;overflow:auto;background:rgba(10,16,24,0.92);color:#ff9e8a;border:1px solid #ff6b6b;padding:8px 10px;font:12px/1.4 monospace;z-index:9999;white-space:pre-wrap;pointer-events:none;"></pre>
   <script type="module">
+    Error.stackTraceLimit = 50;
     const dbg = document.getElementById("debug-log");
     const pushLog = (kind, args) => {
       const msg = Array.from(args).map((a) => (a && a.stack ? a.stack : String(a))).join(" ");
       dbg.style.display = "block";
-      dbg.textContent = (dbg.textContent + `[${kind}] ${msg}\n`).slice(-4000);
+      dbg.textContent = (dbg.textContent + `[${kind}] ${msg}\n`).slice(-6000);
     };
     const origErr = console.error.bind(console);
     console.error = (...args) => { origErr(...args); pushLog("ERR", args); };
@@ -77,11 +78,6 @@
         const renderer = dbgExt ? String(ctx.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) || "") : "";
         if (/swiftshader|llvmpipe|software/i.test(renderer)) {
           isSoftwareGpu = true;
-          const c = this;
-          c.style.setProperty("width", "50vw", "important");
-          c.style.setProperty("height", "50vh", "important");
-          c.style.transformOrigin = "top left";
-          c.style.transform = "scale(2)";
         }
         const origDraw = ctx.drawElements.bind(ctx);
         ctx.drawElements = (mode, count, type, offset) => {
